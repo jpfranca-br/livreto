@@ -77,7 +77,7 @@ All settings: `name`, `description`, `folder` (default: the id), `include` / `ex
 |---|---|---|
 | `docker compose run --rm ingest list` | free | Collections, file counts, what's built |
 | `docker compose run --rm ingest extract [ids…]` | free | Reads and cleans only. Writes `library/<id>/text/*.txt` (one clean file per document, tagged with page/section) and `library/<id>/report.csv`, and lists what to check: unreadable files, missing passwords, OCR'd pages, duplicate numbers. |
-| `docker compose run --rm ingest build [ids…]` | embeddings | Extract + embed + atomic swap of `library/<id>.db`. Embeddings are cached in `library/embed-cache.db`, so re-running after adding or fixing files only pays for what changed. An interrupted build resumes from the cache. |
+| `docker compose run --rm ingest build [ids…]` | embeddings | Extract + embed + atomic swap of `library/<id>.db`. Embeddings are cached in `library/embed-cache.db`, so re-running after adding or fixing files only pays for what changed. An interrupted build resumes from the cache. If a collection has no documents, its existing library is kept and the command ends with an error. |
 | `docker compose run --rm ingest stats [ids…]` | free | What's in each built library |
 
 No ids = every collection. Web pages are fetched again on each `extract`/`build`. Without Docker: `pip install -r ingest/requirements.txt` (plus tesseract and antiword or catdoc for those formats), then `python ingest/ingest.py build`. You can also build on your PC and copy `library/<id>.db` to the server: write it under another name and rename it there, so the server never opens a half-copied file.

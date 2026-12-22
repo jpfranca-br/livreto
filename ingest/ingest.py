@@ -414,7 +414,12 @@ def extract(col, args, ctx):
 
 
 def build(col, args, ctx, emb, cache):
+    """Build library/<id>.db. Returns False, leaving any existing library as it is, when there are no documents."""
     docs = extract(col, args, ctx)
+    if not docs:
+        existing = Path(args.library) / f"{col.id}.db"
+        print(f"  NOT BUILT: no documents found for '{col.id}'." + (f" Kept the existing {existing}." if existing.exists() else ""))
+        return False
     jobs = {}
     for d in docs:
         for c in d.chunks:
@@ -464,6 +469,7 @@ def build(col, args, ctx, emb, cache):
     db.close()
     os.replace(tmp, library / f"{col.id}.db")
     print(f"  Wrote {library / (col.id + '.db')} — the server picks it up automatically.")
+    return True
 
 
 def stats(cols, args):
@@ -522,9 +528,10 @@ def main():
     emb = make_embedder(args)
     cache = sqlite3.connect(Path(args.library) / "embed-cache.db")
     cache.execute("CREATE TABLE IF NOT EXISTS emb (key TEXT PRIMARY KEY, vec BLOB)")
-    for c in cols:
-        build(c, args, ctx, emb, cache)
+    failed = [c.id for c in cols if not build(c, args, ctx, emb, cache)]
     cache.close()
+    if failed:
+        sys.exit(f"\nNot built, no documents found: {', '.join(failed)}")
 
 
 if __name__ == "__main__":
