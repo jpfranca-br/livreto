@@ -17,7 +17,7 @@ services:
       - "${BIND:-127.0.0.1:8090}:8080"
 
   # One-off jobs, not a running service:
-  #   docker compose run --rm ingest list | extract | build | stats  [collection …]
+  #   docker compose run --rm ingest list | extract | build | add | remove | stats  [collection …]
   ingest:
     build: ./ingest
     profiles: ["tools"]

@@ -78,9 +78,13 @@ All settings: `name`, `description`, `folder` (default: the id), `include` / `ex
 | `docker compose run --rm ingest list` | free | Collections, file counts, what's built |
 | `docker compose run --rm ingest extract [ids…]` | free | Reads and cleans only. Writes `library/<id>/text/*.txt` (one clean file per document, tagged with page/section) and `library/<id>/report.csv`, and lists what to check: unreadable files, missing passwords, OCR'd pages, duplicate numbers. |
 | `docker compose run --rm ingest build [ids…]` | embeddings | Extract + embed + atomic swap of `library/<id>.db`. Embeddings are cached in `library/embed-cache.db`, so re-running after adding or fixing files only pays for what changed. An interrupted build resumes from the cache. If a collection has no documents, its existing library is kept and the command ends with an error. |
+| `docker compose run --rm ingest add [ids…]` | embeddings, new text only | Adds what's in `sources/` to the existing library. New documents go in, changed ones (same file name) are replaced, and everything else stays **even if its file isn't on this machine**. |
+| `docker compose run --rm ingest remove <id> <document>…` | free | Takes documents out of a library, by number, file name, URL or the id shown in results (`books/12`). |
 | `docker compose run --rm ingest stats [ids…]` | free | What's in each built library |
 
-No ids = every collection. Web pages are fetched again on each `extract`/`build`. Without Docker: `pip install -r ingest/requirements.txt` (plus tesseract and antiword or catdoc for those formats), then `python ingest/ingest.py build`. You can also build on your PC and copy `library/<id>.db` to the server: write it under another name and rename it there, so the server never opens a half-copied file.
+**`add` or `build`?** Use `add` for a few new documents. Use `build` to make the library match `sources/` exactly, or after changing cleanup rules or the embedding model. `build` stops if more than half of the documents would disappear (`--force` to go ahead). `add` stops if a new file has a number that another file already uses: `remove` the old one first, or `--force` to keep both. Paragraphs repeated across documents are only detected among the files being read, so for a few files `add` relies on your `drop_lines` and `cut_from` rules.
+
+No ids = every collection. Web pages are fetched again on each `extract`/`build`/`add`. Without Docker: `pip install -r ingest/requirements.txt` (plus tesseract and antiword or catdoc for those formats), then `python ingest/ingest.py build`. You can also build on your PC and copy `library/<id>.db` to the server: write it under another name and rename it there, so the server never opens a half-copied file.
 
 **Cost:** `gemini-embedding-001` is priced per input token, and `extract` prints the token estimate. A library of ~1.5 million words came to about US$ 0.35. Each search embeds only the query.
 

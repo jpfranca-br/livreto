@@ -90,4 +90,5 @@ rm "$TMP/sources/extra/receitas.md"
 if "${ING[@]}" build extra lectures > "$TMP/ingest4.log" 2>&1; then echo "FAIL empty build should exit with an error"; exit 1; fi
 [ "$before" = "$(sha256sum < "$TMP/library/extra.db")" ] && grep -q "Kept the existing" "$TMP/ingest4.log" && ok "build without documents keeps the existing library" || { echo "FAIL empty build replaced the library"; cat "$TMP/ingest4.log"; exit 1; }
 [ "$lect" != "$(stat -c %Y.%i "$TMP/library/lectures.db")" ] && ok "other collections still build" || { echo "FAIL other collections were not built"; exit 1; }
+python3 tests/add_remove.py "$TMP" || exit 1
 echo "ALL TESTS PASSED"

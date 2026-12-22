@@ -127,6 +127,7 @@ cat <<EOF
  Build your libraries (edit collections.yaml, put files in sources/<collection>/):
    $DOCKER compose run --rm ingest extract   # free: check text and titles in library/<collection>/
    $DOCKER compose run --rm ingest build     # embeds and builds library/<collection>.db
+   $DOCKER compose run --rm ingest add       # later: adds new files, keeps everything else
  Test a search:   $DOCKER compose exec livreto node server.mjs search "your question"
  Logs:            $DOCKER compose logs -f livreto
  Disconnect all:  $DOCKER compose exec livreto rm -f /data/oauth.json && $DOCKER compose restart

@@ -6,6 +6,12 @@
                                          and library/<id>/report.csv so you can check titles and cleanup.
   python ingest.py build   [ids…]        extract + embed + write library/<id>.db (atomic; the server reloads it).
                                          Embeddings are cached (library/embed-cache.db): re-runs pay only for new text.
+                                         The library then matches the sources exactly; it stops if that would drop more
+                                         than half of the documents (--force to go ahead).
+  python ingest.py add     [ids…]        add what's in the sources to the existing library: new documents go in, changed
+                                         ones are replaced, everything else stays even if its file isn't here.
+  python ingest.py remove  <id> <doc>…   take documents out of a library, by number, file name, URL or <id>/<n> as shown
+                                         in search results
   python ingest.py stats   [ids…]        what's in each built library
 
 No ids = every collection. Run it in a terminal to be asked for passwords of protected PDFs
@@ -16,7 +22,7 @@ SECRETS_FILE (secrets/pdf-passwords.yaml), GEMINI_API_KEY, EMBED_PROVIDER (gemin
 EMBED_MODEL (gemini-embedding-001), EMBED_DIM (768), EMBED_PAUSE (0).
 """
 
-import argparse, collections, csv, hashlib, json, math, os, re, sqlite3, struct, sys, time, unicodedata
+import argparse, collections, csv, hashlib, json, math, os, re, shutil, sqlite3, struct, sys, time, unicodedata
 import urllib.error, urllib.request
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -413,13 +419,8 @@ def extract(col, args, ctx):
     return docs
 
 
-def build(col, args, ctx, emb, cache):
-    """Build library/<id>.db. Returns False, leaving any existing library as it is, when there are no documents."""
-    docs = extract(col, args, ctx)
-    if not docs:
-        existing = Path(args.library) / f"{col.id}.db"
-        print(f"  NOT BUILT: no documents found for '{col.id}'." + (f" Kept the existing {existing}." if existing.exists() else ""))
-        return False
+def embed_missing(docs, args, emb, cache):
+    """Give every chunk its cache key and compute the embeddings the cache doesn't have yet."""
     jobs = {}
     for d in docs:
         for c in d.chunks:
@@ -439,8 +440,73 @@ def build(col, args, ctx, emb, cache):
         if args.pause:
             time.sleep(args.pause)
 
+
+def insert_document(db, d, cache, did=None):
+    """did: keep this id (a replaced document), None: the next free one."""
+    did = db.execute("INSERT INTO documents (id, key, kind, number, title, label, pages, words, text) VALUES (?,?,?,?,?,?,?,?,?)",
+                     (did, d.key, d.kind, None if d.number is None else str(d.number), d.title, d.label, d.pages, d.words, d.text)).lastrowid
+    for seq, c in enumerate(d.chunks):
+        vec = cache.execute("SELECT vec FROM emb WHERE key = ?", (c["key"],)).fetchone()[0]
+        cid = db.execute("INSERT INTO chunks (document_id, seq, page_from, page_to, section, words, text, emb) VALUES (?,?,?,?,?,?,?,?)",
+                         (did, seq, c["page_from"], c["page_to"], c["section"], c["words"], c["text"], vec)).lastrowid
+        db.execute("INSERT INTO chunks_fts (rowid, text, title) VALUES (?,?,?)",
+                   (cid, (c["section"] + "\n" if c["section"] else "") + c["text"], f"{d.label} {d.title}"))
+
+
+def delete_document(db, did):
+    db.execute("DELETE FROM chunks_fts WHERE rowid IN (SELECT id FROM chunks WHERE document_id = ?)", (did,))
+    db.execute("DELETE FROM chunks WHERE document_id = ?", (did,))
+    db.execute("DELETE FROM documents WHERE id = ?", (did,))
+
+
+def finish_db(db, tmp, target, meta):
+    """Write the meta values and counts, then put the finished copy in place of the library in one step."""
+    n = lambda table: str(db.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0])
+    db.executemany("INSERT OR REPLACE INTO meta VALUES (?,?)", {**meta, "documents": n("documents"), "chunks": n("chunks")}.items())
+    db.commit()
+    db.execute("VACUUM")
+    db.close()
+    os.replace(tmp, target)
+    print(f"  Wrote {target} — the server picks it up automatically.")
+
+
+def now():
+    return time.strftime("%Y-%m-%dT%H:%M:%S%z")
+
+
+def read_library(file):
+    """(meta, documents) of a built library, or None if there isn't a readable one."""
+    if not file.exists():
+        return None
+    try:
+        db = sqlite3.connect(file)
+        db.row_factory = sqlite3.Row
+        try:
+            return dict(tuple(r) for r in db.execute("SELECT key, value FROM meta")), db.execute(
+                "SELECT id, key, number, title, label, text FROM documents ORDER BY id").fetchall()
+        finally:
+            db.close()
+    except sqlite3.DatabaseError:
+        return None
+
+
+def build(col, args, ctx, emb, cache):
+    """Build library/<id>.db from the sources. Returns False, leaving any existing library as it is, when it can't."""
     library = Path(args.library)
-    tmp = library / f"{col.id}.db.tmp"
+    target, tmp = library / f"{col.id}.db", library / f"{col.id}.db.tmp"
+    docs = extract(col, args, ctx)
+    if not docs:
+        print(f"  NOT BUILT: no documents found for '{col.id}'." + (f" Kept the existing {target}." if target.exists() else ""))
+        return False
+    old = read_library(target)
+    if old and len(docs) * 2 < len(old[1]) and not args.force:
+        print(f"  NOT BUILT: the library has {len(old[1])} documents and the sources only {len(docs)}; build would drop the rest. "
+              f"Kept the existing {target}.\n"
+              f"  To add these documents and keep the others: add {col.id}\n"
+              f"  To replace the library anyway:              build --force {col.id}")
+        return False
+    embed_missing(docs, args, emb, cache)
+
     tmp.unlink(missing_ok=True)
     db = sqlite3.connect(tmp)
     db.executescript("""
@@ -453,23 +519,110 @@ def build(col, args, ctx, emb, cache):
       CREATE VIRTUAL TABLE chunks_fts USING fts5(text, title, tokenize = 'unicode61 remove_diacritics 2');
     """)
     for d in docs:
-        did = db.execute("INSERT INTO documents (key, kind, number, title, label, pages, words, text) VALUES (?,?,?,?,?,?,?,?)",
-                         (d.key, d.kind, None if d.number is None else str(d.number), d.title, d.label, d.pages, d.words, d.text)).lastrowid
-        for seq, c in enumerate(d.chunks):
-            vec = cache.execute("SELECT vec FROM emb WHERE key = ?", (c["key"],)).fetchone()[0]
-            cid = db.execute("INSERT INTO chunks (document_id, seq, page_from, page_to, section, words, text, emb) VALUES (?,?,?,?,?,?,?,?)",
-                             (did, seq, c["page_from"], c["page_to"], c["section"], c["words"], c["text"], vec)).lastrowid
-            db.execute("INSERT INTO chunks_fts (rowid, text, title) VALUES (?,?,?)",
-                       (cid, (c["section"] + "\n" if c["section"] else "") + c["text"], f"{d.label} {d.title}"))
-    meta = {"collection": col.id, "name": col.name, "description": col.description.strip(), "provider": args.provider,
-            "model": emb.model, "dim": str(emb.dim), "built_at": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
-            "documents": str(len(docs)), "chunks": str(sum(len(d.chunks) for d in docs)), "schema": "1"}
-    db.executemany("INSERT INTO meta VALUES (?,?)", meta.items())
-    db.commit()
-    db.close()
-    os.replace(tmp, library / f"{col.id}.db")
-    print(f"  Wrote {library / (col.id + '.db')} — the server picks it up automatically.")
+        insert_document(db, d, cache)
+    finish_db(db, tmp, target, {"collection": col.id, "name": col.name, "description": col.description.strip(), "provider": args.provider,
+                                "model": emb.model, "dim": str(emb.dim), "built_at": now(), "schema": "1"})
     return True
+
+
+def add(col, args, ctx, emb, cache):
+    """Add the sources to an existing library: new documents go in, changed ones are replaced, the others stay."""
+    library = Path(args.library)
+    target, tmp = library / f"{col.id}.db", library / f"{col.id}.db.tmp"
+    if not target.exists():
+        print(f"\n▸ {col.id}: no library yet, so this is a first build")
+        return build(col, args, ctx, emb, cache)
+    old = read_library(target)
+    if not old:
+        print(f"\n▸ {col.id}\n  NOT CHANGED: can't read {target}")
+        return False
+    meta, existing = old
+    built, wanted = (meta["provider"], meta["model"], meta["dim"]), (args.provider, emb.model, str(emb.dim))
+    if built != wanted:  # vectors of different models can't be compared
+        print(f"\n▸ {col.id}\n  NOT CHANGED: the library was built with {':'.join(built)}d and the settings say {':'.join(wanted)}d. "
+              f"Use the same model, or build the whole library again.")
+        return False
+    docs = extract(col, args, ctx)
+    if not docs:
+        print(f"  NOT CHANGED: no documents found for '{col.id}'.")
+        return False
+
+    nfc = lambda k: unicodedata.normalize("NFC", k)  # the same accented file name can be encoded differently on Mac and Windows
+    by_key = {nfc(r["key"]): r for r in existing}
+    clashes = []
+    for d in docs:
+        if d.number is not None and nfc(d.key) not in by_key:
+            clashes += [(d, r) for r in existing if r["number"] == str(d.number)]
+    if clashes and not args.force:
+        print("  NOT CHANGED: these files have a number that is already in the library under another file name:")
+        for d, r in clashes:
+            print(f"    - {d.key}: number {d.number} is \"{r['key']}\"")
+        print(f"  A new version of the same document? Take the old one out first: remove {col.id} <number>\n"
+              f"  Really a different document? add --force {col.id}")
+        return False
+
+    fields = lambda number, *texts: (None if number is None else str(number), *map(nfc, texts))
+    new, changed = [], []
+    for d in docs:
+        r = by_key.get(nfc(d.key))
+        if r is None:
+            new.append(d)
+        elif fields(d.number, d.title, d.label, d.text) != fields(r["number"], r["title"], r["label"], r["text"]):
+            changed.append((d, r["id"]))
+    print(f"  {len(new)} new, {len(changed)} changed, {len(docs) - len(new) - len(changed)} already there, "
+          f"{len(existing) - (len(docs) - len(new))} kept without a file here")
+    info = {"name": col.name, "description": col.description.strip()}
+    if not new and not changed and all(meta.get(k) == v for k, v in info.items()):
+        print("  Nothing to add.")
+        return True
+    embed_missing(new + [d for d, _ in changed], args, emb, cache)
+
+    shutil.copyfile(target, tmp)
+    db = sqlite3.connect(tmp)
+    for d, did in changed:
+        delete_document(db, did)
+        insert_document(db, d, cache, did)
+    for d in new:
+        insert_document(db, d, cache)
+    finish_db(db, tmp, target, {**info, "updated_at": now()})
+    return True
+
+
+def remove(col, wanted, args):
+    """Take documents out of a library. All of them are looked up first: one that isn't found changes nothing."""
+    library = Path(args.library)
+    target, tmp = library / f"{col.id}.db", library / f"{col.id}.db.tmp"
+    old = read_library(target)
+    if not old:
+        sys.exit(f"No library at {target}")
+    nfc = lambda k: unicodedata.normalize("NFC", k)
+    out, errors = {}, []
+    for w in wanted:
+        q = nfc(w.strip())
+        if q.startswith(f"{col.id}/") and q[len(col.id) + 1:].isdigit():
+            hits = [r for r in old[1] if r["id"] == int(q[len(col.id) + 1:])]
+        else:
+            hits = [r for r in old[1] if q in (nfc(r["key"]), nfc(Path(r["key"]).name)) or (r["number"] is not None and q == r["number"])]
+        if len(hits) == 1:
+            out[hits[0]["id"]] = hits[0]
+        elif hits:
+            errors.append(f"\"{w}\" matches {len(hits)} documents; use one of: " + ", ".join(f"{col.id}/{r['id']} ({r['key']})" for r in hits))
+        else:
+            errors.append(f"\"{w}\" isn't in {col.id} (use its number, file name, URL or {col.id}/<n> as shown in search results)")
+    if errors:
+        sys.exit("Nothing removed.\n  " + "\n  ".join(errors))
+    if len(out) == len(old[1]):
+        sys.exit(f"Nothing removed: that is every document in {col.id}. To drop the whole library, delete {target}.")
+    shutil.copyfile(target, tmp)
+    db = sqlite3.connect(tmp)
+    print(f"▸ {col.id}")
+    for r in out.values():
+        delete_document(db, r["id"])
+        print(f"  Removed {r['label']} — {r['title']} ({r['key']})")
+    finish_db(db, tmp, target, {"updated_at": now()})
+    here = [r["key"] for r in out.values() if (Path(args.sources) / col.folder / r["key"]).is_file()]
+    if here:
+        print("  Still in the sources, so the next add or build puts it back: " + ", ".join(here))
 
 
 def stats(cols, args):
@@ -484,13 +637,14 @@ def stats(cols, args):
         words, = db.execute("SELECT SUM(words) FROM documents").fetchone()
         kinds = ", ".join(f"{n} {k}" for k, n in db.execute("SELECT kind, COUNT(*) FROM documents GROUP BY kind"))
         print(f"{col.id}: {meta['documents']} documents ({kinds}), {meta['chunks']} chunks, {words or 0:,} words, "
-              f"{meta['provider']}:{meta['model']} {meta['dim']}d, built {meta['built_at']}")
+              f"{meta['provider']}:{meta['model']} {meta['dim']}d, built {meta['built_at']}"
+              + (f", updated {meta['updated_at']}" if meta.get("updated_at") else ""))
 
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("command", choices=["list", "extract", "build", "stats"])
-    ap.add_argument("collections", nargs="*", help="collection ids (default: all)")
+    ap.add_argument("command", choices=["list", "extract", "build", "add", "remove", "stats"])
+    ap.add_argument("collections", nargs="*", help="collection ids (default: all); for remove: one collection id, then the documents")
     ap.add_argument("--config", default=os.environ.get("RAG_CONFIG", "collections.yaml"))
     ap.add_argument("--sources", default=os.environ.get("SOURCES_DIR", "sources"))
     ap.add_argument("--library", default=os.environ.get("LIBRARY_DIR", "library"))
@@ -501,9 +655,18 @@ def main():
     ap.add_argument("--pause", type=float, default=float(os.environ.get("EMBED_PAUSE", "0")),
                     help="seconds between embedding batches (free-tier rate limits)")
     ap.add_argument("--no-prompt", action="store_true", help="never ask for PDF passwords")
+    ap.add_argument("--force", action="store_true",
+                    help="build: even if most documents would be dropped; add: even if a number is already used by another file")
     args = ap.parse_args()
 
     cols = load_config(args.config)
+    if args.command == "remove":
+        if len(args.collections) < 2:
+            sys.exit("Usage: remove <collection> <document>…   (number, file name, URL, or <collection>/<n> as shown in search results)")
+        col = next((c for c in cols if c.id == args.collections[0]), None)
+        if not col:
+            sys.exit(f"Unknown collection: {args.collections[0]}. Known: {', '.join(c.id for c in cols)}")
+        return remove(col, args.collections[1:], args)
     if args.collections:
         unknown = set(args.collections) - {c.id for c in cols}
         if unknown:
@@ -528,10 +691,11 @@ def main():
     emb = make_embedder(args)
     cache = sqlite3.connect(Path(args.library) / "embed-cache.db")
     cache.execute("CREATE TABLE IF NOT EXISTS emb (key TEXT PRIMARY KEY, vec BLOB)")
-    failed = [c.id for c in cols if not build(c, args, ctx, emb, cache)]
+    run = add if args.command == "add" else build
+    failed = [c.id for c in cols if not run(c, args, ctx, emb, cache)]
     cache.close()
     if failed:
-        sys.exit(f"\nNot built, no documents found: {', '.join(failed)}")
+        sys.exit(f"\nNot {'changed' if run is add else 'built'}: {', '.join(failed)} (see above)")
 
 
 if __name__ == "__main__":
