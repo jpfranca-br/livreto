@@ -1,4 +1,4 @@
-// rag-mcp — your documents as a searchable library for Claude, Gemini and other MCP clients.
+// Livreto — your documents as a searchable library for Claude, Gemini and other MCP clients.
 // Node.js 22+ server, no dependencies (node:sqlite). Run it behind Cloudflare Tunnel or any HTTPS proxy.
 //
 // Serves every library that ingest/ingest.py built in LIBRARY_DIR (<collection>.db), reloading them when they change.
@@ -88,7 +88,7 @@ if (!CLI && !ADMIN_PASSWORD_HASH) {
   process.exit(1);
 }
 
-const SERVER_INFO = { name: "rag-mcp", title: SERVER_TITLE, version: "1.0.0" };
+const SERVER_INFO = { name: "livreto", title: SERVER_TITLE, version: "1.0.0" };
 const PROTOCOLS = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"]; // legacy: initialize handshake
 const MODERN = ["2026-07-28"]; // stateless: version and capabilities in every request's _meta
 const K = {
@@ -987,7 +987,7 @@ setInterval(() => {
 
 server.requestTimeout = 2 * 60_000;
 server.listen(PORT, () => {
-  console.log(`rag-mcp "${SERVER_TITLE}" on :${PORT} — ${MCP_URL} — libraries in ${LIBRARY_DIR}${ONLY ? ` (only ${[...ONLY].join(", ")})` : ""}`);
+  console.log(`livreto "${SERVER_TITLE}" on :${PORT} — ${MCP_URL} — libraries in ${LIBRARY_DIR}${ONLY ? ` (only ${[...ONLY].join(", ")})` : ""}`);
   scan(true);
   if (!LIBS.size) console.error("warning: no libraries yet — run the ingest to build one");
   else if ([...LIBS.values()].some((L) => L.meta.provider === "gemini") && !GEMINI_API_KEY)

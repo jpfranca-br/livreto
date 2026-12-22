@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Installs / updates rag-mcp behind Cloudflare Tunnel (or any HTTPS reverse proxy), with OAuth.
+# Installs / updates Livreto behind Cloudflare Tunnel (or any HTTPS reverse proxy), with OAuth.
 # Safe to re-run: keeps your settings, key and password.
 #   RESET_PASSWORD=1 ./install.sh   → choose a new admin password
 #   RESET_KEY=1 ./install.sh        → enter a new Gemini API key
@@ -62,14 +62,14 @@ chmod 700 secrets
 [ -f collections.yaml ] || { cp collections.example.yaml collections.yaml; echo "Created collections.yaml from the example — edit it to describe your collections."; }
 
 say "Building the image"
-$DOCKER compose build -q rag-mcp
+$DOCKER compose build -q livreto
 
 if [ -z "$(get ADMIN_PASSWORD_HASH)" ] || [ "${RESET_PASSWORD:-}" = 1 ]; then
   echo "Choose an admin password. You'll type it once in the browser when connecting Claude."
   read -rsp "Admin password (min 10 chars): " P1; echo
   read -rsp "Repeat: " P2; echo
   [ "$P1" = "$P2" ] || die "Passwords don't match"
-  HASH="$(printf '%s' "$P1" | $DOCKER compose run --rm -T --no-deps rag-mcp node server.mjs hash-password)" || die "Could not hash password"
+  HASH="$(printf '%s' "$P1" | $DOCKER compose run --rm -T --no-deps livreto node server.mjs hash-password)" || die "Could not hash password"
   unset P1 P2
   set_var ADMIN_PASSWORD_HASH "$HASH"
 fi
@@ -78,11 +78,25 @@ fi
 say "Building the ingest image (OCR and document tools — the first time takes a few minutes)"
 $DOCKER compose --profile tools build -q ingest
 
+# This project used to be called rag-mcp. Move an existing install over: free the port and keep the saved logins.
+OLD_VOL=rag-mcp_rag-mcp-data
+OLD="$($DOCKER ps -aq --filter "volume=$OLD_VOL")"
+if [ -n "$OLD" ]; then
+  say "Moving your rag-mcp install to Livreto"
+  $DOCKER stop $OLD >/dev/null
+  if ! $DOCKER compose run --rm -T --no-deps --user root --entrypoint sh -v "$OLD_VOL:/old:ro" livreto -c 'cp -a /old/. /data/'; then
+    $DOCKER start $OLD >/dev/null
+    die "Could not copy the saved logins. The old server is running again; nothing was removed."
+  fi
+  $DOCKER rm $OLD >/dev/null
+  echo "Saved logins copied. The old volume was kept; delete it when you're happy: $DOCKER volume rm $OLD_VOL"
+fi
+
 say "Starting"
-$DOCKER compose up -d --remove-orphans rag-mcp
+$DOCKER compose up -d --remove-orphans livreto
 
 for i in $(seq 1 20); do curl -fsS "http://$B/healthz" >/dev/null 2>&1 && break; sleep 1; done
-curl -fsS "http://$B/healthz" >/dev/null 2>&1 && echo "App is up on http://$B" || die "App didn't start. See: $DOCKER compose logs rag-mcp"
+curl -fsS "http://$B/healthz" >/dev/null 2>&1 && echo "App is up on http://$B" || die "App didn't start. See: $DOCKER compose logs livreto"
 
 say "Checking https://$D"
 if curl -fsS "https://$D/.well-known/oauth-protected-resource" >/dev/null 2>&1; then
@@ -113,8 +127,8 @@ cat <<EOF
  Build your libraries (edit collections.yaml, put files in sources/<collection>/):
    $DOCKER compose run --rm ingest extract   # free: check text and titles in library/<collection>/
    $DOCKER compose run --rm ingest build     # embeds and builds library/<collection>.db
- Test a search:   $DOCKER compose exec rag-mcp node server.mjs search "your question"
- Logs:            $DOCKER compose logs -f rag-mcp
- Disconnect all:  $DOCKER compose exec rag-mcp rm -f /data/oauth.json && $DOCKER compose restart
+ Test a search:   $DOCKER compose exec livreto node server.mjs search "your question"
+ Logs:            $DOCKER compose logs -f livreto
+ Disconnect all:  $DOCKER compose exec livreto rm -f /data/oauth.json && $DOCKER compose restart
  New password:    RESET_PASSWORD=1 ./install.sh
 EOF

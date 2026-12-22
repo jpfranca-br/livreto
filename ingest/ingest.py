@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""rag-mcp ingest: turns your documents into searchable libraries for the MCP server.
+"""Livreto ingest: turns your documents into searchable libraries for the MCP server.
 
   python ingest.py list                  collections in collections.yaml and what's built
   python ingest.py extract [ids…]        read and clean only — free, no API key. Writes library/<id>/text/*.txt

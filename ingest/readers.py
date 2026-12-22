@@ -1,4 +1,4 @@
-"""Format readers for rag-mcp's ingest.
+"""Format readers for Livreto's ingest.
 
 Every reader turns one source into a Document: a title plus a list of paragraphs, each tagged with where it came
 from (a PDF page number and/or a section heading), so search results can be cited.
@@ -18,7 +18,7 @@ try:
 except ImportError:  # older installs
     import fitz as pymupdf  # type: ignore
 
-USER_AGENT = "rag-mcp/1.0 (+https://github.com/jpfranca-br/rag-mcp)"
+USER_AGENT = "livreto/1.0 (+https://github.com/jpfranca-br/livreto)"
 FILE_KINDS = {".pdf": "pdf", ".epub": "epub", ".docx": "docx", ".doc": "doc", ".md": "md", ".markdown": "md",
               ".txt": "txt", ".html": "html", ".htm": "html"}
 

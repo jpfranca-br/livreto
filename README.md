@@ -1,11 +1,13 @@
-# rag-mcp — your documents, searchable from Claude and Gemini
+# Livreto
+
+**The simplest private library for Claude and Gemini, on a cheap VPS.**
 
 ## TL;DR
 
 Turn folders of documents and web pages into a private, searchable library that Claude, Gemini or any MCP client can use as a connector. It reads **PDF** (including scanned pages via OCR, and password-protected files), **EPUB**, **DOCX**, **DOC**, **Markdown**, **text**, **HTML** and **web pages**, and answers with passages that cite the document and page or section. You run it on your own server with **your own Gemini API key** (used only for embeddings, which costs cents).
 
 ```bash
-git clone https://github.com/jpfranca-br/rag-mcp && cd rag-mcp
+git clone https://github.com/jpfranca-br/livreto && cd livreto
 ./install.sh                                    # hostname, Gemini key, admin password; starts the server
 nano collections.yaml                           # describe your collections
 cp -r ~/my-books/* sources/books/               # files go in sources/<collection>/
@@ -91,7 +93,7 @@ No ids = every collection. Web pages are fetched again on each `extract`/`build`
 | `list_documents(collection, filter?)` | Documents with their ids |
 | `list_collections()` | What each collection holds |
 
-From the server: `docker compose exec rag-mcp node server.mjs search "your question" [collection]` and `… node server.mjs collections`.
+From the server: `docker compose exec livreto node server.mjs search "your question" [collection]` and `… node server.mjs collections`.
 
 ## Your own Gemini key, and privacy
 
@@ -101,9 +103,11 @@ Each install uses its own key from [Google AI Studio](https://aistudio.google.co
 
 `install.sh` installs Docker if needed, asks for the public hostname, the port to listen on (default `127.0.0.1:8090`), the name shown to the AI, your Gemini key and an admin password (stored as a scrypt hash). It then builds both images and starts the server. Re-run it any time: it keeps your settings. `RESET_PASSWORD=1` or `RESET_KEY=1` changes the password or key.
 
+**Upgrading from rag-mcp** (this project's old name): `git pull`, then `./install.sh`. It keeps your settings and libraries, copies the saved logins and replaces the old container, so connected clients don't need to log in again.
+
 Expose it over HTTPS. With **Cloudflare Tunnel**, add a Public Hostname → `HTTP` → the `BIND` address. Any reverse proxy with TLS works. Don't put an extra login (such as Cloudflare Access) in front: Claude and Gemini can't pass it, and OAuth already protects the endpoint.
 
-**Connecting.** Add `https://<hostname>/mcp` as a custom connector and leave the OAuth client fields empty. The client registers itself, a page asks for your admin password, and you click Allow. This works for Claude (web, desktop, mobile) and for Gemini, including each user's own Gemini redirect addresses. Anyone you give the URL and password to can connect too. To cut everyone off, run `docker compose exec rag-mcp rm -f /data/oauth.json && docker compose restart`, then set a new password.
+**Connecting.** Add `https://<hostname>/mcp` as a custom connector and leave the OAuth client fields empty. The client registers itself, a page asks for your admin password, and you click Allow. This works for Claude (web, desktop, mobile) and for Gemini, including each user's own Gemini redirect addresses. Anyone you give the URL and password to can connect too. To cut everyone off, run `docker compose exec livreto rm -f /data/oauth.json && docker compose restart`, then set a new password.
 
 ## Settings (`.env`)
 
@@ -116,6 +120,10 @@ See `.env.example`: `DOMAIN`, `BIND`, `SERVER_TITLE`, `GEMINI_API_KEY`, `ADMIN_P
 ## Copyright
 
 Only index documents you have the right to use. `sources/`, `library/`, `secrets/`, `collections.yaml` and `.env` are git-ignored.
+
+## About the name
+
+*Livreto* is Portuguese for "booklet": something small that holds what you want to read.
 
 ## License
 

@@ -1,14 +1,14 @@
-name: rag-mcp
+name: livreto
 
 services:
-  rag-mcp:
+  livreto:
     build: .
     restart: unless-stopped
     env_file: .env
     environment:
       PUBLIC_URL: https://${DOMAIN}
     volumes:
-      - rag-mcp-data:/data          # OAuth clients and tokens
+      - livreto-data:/data          # OAuth clients and tokens
       - ./library:/library:ro       # <collection>.db files built by the ingest service
     ports:
       # Where your tunnel or reverse proxy reaches the app (BIND in .env):
@@ -29,4 +29,4 @@ services:
       - ./secrets:/secrets          # pdf-passwords.yaml (optional; ingest can also ask)
 
 volumes:
-  rag-mcp-data:
+  livreto-data:

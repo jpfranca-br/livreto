@@ -99,7 +99,7 @@ def rpc(method, params=None, i=1):
     s, _, b = req("POST", "/mcp", {"jsonrpc": "2.0", "id": i, "method": method, "params": params or {}}, H)
     return s, json.loads(b) if b else None
 
-s, r = rpc("initialize", {"protocolVersion": "2025-06-18"}); check("initialize with bearer", s == 200 and r["result"]["serverInfo"]["name"] == "rag-mcp")
+s, r = rpc("initialize", {"protocolVersion": "2025-06-18"}); check("initialize with bearer", s == 200 and r["result"]["serverInfo"]["name"] == "livreto")
 s, r = rpc("tools/list"); names = [x["name"] for x in r["result"]["tools"]]
 check("tools", names == EXPECTED_TOOLS, str(names))
 
@@ -179,7 +179,7 @@ def modern(method, params=None, i=100, headers=None, version=MV, name=None, caps
 
 s, r = modern("server/discover")
 res = r["result"]
-check("modern discover", s == 200 and res["resultType"] == "complete" and "2026-07-28" in res["supportedVersions"] and res["_meta"]["io.modelcontextprotocol/serverInfo"]["name"] == "rag-mcp", json.dumps(res)[:300])
+check("modern discover", s == 200 and res["resultType"] == "complete" and "2026-07-28" in res["supportedVersions"] and res["_meta"]["io.modelcontextprotocol/serverInfo"]["name"] == "livreto", json.dumps(res)[:300])
 s, r = modern("tools/list")
 check("modern tools/list", s == 200 and [t["name"] for t in r["result"]["tools"]] == EXPECTED_TOOLS)
 s, r = modern("tools/call", {"name": "list_collections", "arguments": {}}, name="list_collections")
