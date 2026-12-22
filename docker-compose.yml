@@ -1,0 +1,32 @@
+name: rag-mcp
+
+services:
+  rag-mcp:
+    build: .
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      PUBLIC_URL: https://${DOMAIN}
+    volumes:
+      - rag-mcp-data:/data          # OAuth clients and tokens
+      - ./library:/library:ro       # <collection>.db files built by the ingest service
+    ports:
+      # Where your tunnel or reverse proxy reaches the app (BIND in .env):
+      #   127.0.0.1:8090       cloudflared/proxy on this host (default)
+      #   <internal-ip>:8090   cloudflared in Docker or on another machine
+      - "${BIND:-127.0.0.1:8090}:8080"
+
+  # One-off jobs, not a running service:
+  #   docker compose run --rm ingest list | extract | build | stats  [collection …]
+  ingest:
+    build: ./ingest
+    profiles: ["tools"]
+    env_file: .env
+    volumes:
+      - ./collections.yaml:/app/collections.yaml:ro
+      - ./sources:/sources:ro
+      - ./library:/library
+      - ./secrets:/secrets          # pdf-passwords.yaml (optional; ingest can also ask)
+
+volumes:
+  rag-mcp-data:

@@ -1,0 +1,10 @@
+.env
+.env.*
+!.env.example
+collections.yaml
+sources/
+library/
+secrets/
+node_modules/
+__pycache__/
+*.pyc

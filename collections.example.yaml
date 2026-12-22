@@ -1,0 +1,49 @@
+# Copy to collections.yaml and edit. One entry per collection (library). The id (the key) is used in tool calls,
+# file names and the default source folder: lowercase letters, digits, - and _.
+#
+# Put each collection's files in sources/<folder>/ (subfolders are fine). Supported:
+#   PDF (text; scanned pages are read with OCR; password-protected ones are unlocked — see README), EPUB (DRM-free),
+#   DOCX, DOC, Markdown (.md), plain text (.txt) and saved web pages (.html). Web pages can also come from urls.
+#
+# Every setting except name is optional.
+
+collections:
+
+  books:
+    name: Books and articles
+    # Told to the AI, so it knows when to search here. Say what's in it and what questions it answers.
+    description: Non-fiction books and saved articles about psychology and personal growth.
+    # folder: books                # under sources/ (default: the id)
+    # include: ["*.epub", "*.pdf"]  # only these files (glob on the name or the path inside the folder)
+    # exclude: ["drafts/*"]
+
+  work-docs:
+    name: Work documentation
+    description: Internal manuals, specs and meeting notes (DOCX, DOC, PDF, Markdown).
+    ocr: auto                       # auto (default): OCR pages that have no text layer · always · never
+    ocr_languages: eng+por          # tesseract languages for OCR, joined with + (the Docker image has eng, por, spa)
+
+  website:
+    name: Product website
+    description: Public pages of the product site — features, pricing, FAQ.
+    urls:
+      - https://example.com/docs/
+    crawl:
+      depth: 1                      # 0 = only the urls above; 1 = also the pages they link to; …
+      max_pages: 50
+      same_prefix: true             # stay under the start URL's folder (false: anywhere on the same site)
+      delay: 0.5                    # seconds between requests; robots.txt is always respected
+
+  lectures:
+    name: Lecture series
+    description: Transcripts of a numbered lecture series.
+    # Number and title from the file name, e.g. "PL 012 Fear of Love.pdf" → number 12, title "Fear of Love".
+    filename_pattern: '^PL (?P<number>\d+) (?P<title>.+)$'
+    # How results are cited. Fields: {title} {number} {file}. Default: {title}.
+    cite: 'Lecture {number}'
+    # Boilerplate to remove. Lines repeated at the top/bottom of PDF pages, page numbers and paragraphs repeated
+    # across many documents are removed automatically; these are for what's left:
+    drop_lines:                     # regexes: remove any line/paragraph that matches
+      - '^Copyright \d{4} '
+    cut_from:                       # regexes: drop everything from the first match in a document's last 60%
+      - 'The following notices constitute'
